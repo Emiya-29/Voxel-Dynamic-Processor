@@ -1,0 +1,15 @@
+<launch>
+  <!-- Launch file for VIODE Dataset -->
+
+    <arg name="rviz" default="true" />
+
+    <rosparam command="load" file="$(find voxel_svio)/config/viode.yaml" />
+
+    <param name="output_path" type="string" value="$(find voxel_svio)/output"/>
+    <node pkg="voxel_svio" type="vio_node" name="vio_node" output="screen" />
+
+    <group if="$(arg rviz)">
+    <node launch-prefix="nice" pkg="rviz" type="rviz" name="rviz" args="-d $(find voxel_svio)/rviz_cfg/viode.rviz" />
+    </group>
+
+</launch>
