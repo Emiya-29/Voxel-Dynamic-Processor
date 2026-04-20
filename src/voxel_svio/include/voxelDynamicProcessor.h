@@ -49,6 +49,9 @@ public:
     std::vector<voxel> get6Neighbors(const voxel &vox);
     
     
+    void computeVoxelMotionVectors(voxelHashMap &voxel_map, std::shared_ptr<state> state_ptr);
+    
+    
     void graphCutOptimization(voxelHashMap &voxel_map, 
                              const std::map<voxel, std::vector<voxel>> &neighborhood_graph);
     

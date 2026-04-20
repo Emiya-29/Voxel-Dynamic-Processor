@@ -1086,16 +1086,34 @@ void updaterSlam::update(std::shared_ptr<state> state_ptr, voxelHashMap &voxel_m
 
 		std::shared_ptr<mapPoint> map_point = state_ptr->map_points.at((*it2)->feature_id);
 
-		updaterHelper::updaterHelperFeature feat;
-		feat.feature_id = (*it2)->feature_id;
-		feat.uvs = (*it2)->uvs;
-		feat.uvs_norm = (*it2)->uvs_norm;
-		feat.timestamps = (*it2)->timestamps;
-		feat.frames = (*it2)->frames;
-		feat.color = (*it2)->color;
+		voxel vox(map_point->voxel_idx[0], map_point->voxel_idx[1], map_point->voxel_idx[2]);
+		auto voxel_it = voxel_map.find(vox);
 
-		feat.position_global = map_point->getPointXYZ(false);
-		feat.position_global_fej = map_point->getPointXYZ(true);
+		const double tau_d = 0.8; 
+		if (voxel_it != voxel_map.end() && voxel_it->second.dynamic_probability > tau_d)
+		{
+			(*it2)->to_delete = true;
+			it2 = feature_vec.erase(it2);
+			continue;
+		}
+
+updaterHelper::updaterHelperFeature feat;
+feat.feature_id = (*it2)->feature_id;
+feat.uvs = (*it2)->uvs;
+feat.uvs_norm = (*it2)->uvs_norm;
+feat.timestamps = (*it2)->timestamps;
+feat.frames = (*it2)->frames;
+feat.color = (*it2)->color;
+
+feat.position_global = map_point->getPointXYZ(false);
+feat.position_global_fej = map_point->getPointXYZ(true);
+
+map_point->observation_frequency++;
+for (const auto &pair : (*it2)->timestamps) {
+    for (const auto &timestamp : pair.second) {
+        map_point->observation_timestamps.push_back(timestamp);
+    }
+}
 
 		Eigen::MatrixXd H_f;
 		Eigen::MatrixXd H_x;
@@ -1115,7 +1133,16 @@ void updaterSlam::update(std::shared_ptr<state> state_ptr, voxelHashMap &voxel_m
 		Eigen::MatrixXd P_marg = stateHelper::getMarginalCovariance(state_ptr, Hxf_order);
 		Eigen::MatrixXd S = H_xf * P_marg * H_xf.transpose();
 		double sigma_pix_sq = options_slam.sigma_pix_sq;
-		S.diagonal() += sigma_pix_sq * Eigen::VectorXd::Ones(S.rows());
+
+		const double epsilon = 1e-3;
+		double adjusted_sigma_pix_sq = sigma_pix_sq;
+		if (voxel_it != voxel_map.end())
+		{
+			double P_d = voxel_it->second.dynamic_probability;
+			adjusted_sigma_pix_sq = sigma_pix_sq / (1 - P_d + epsilon);
+		}
+
+		S.diagonal() += adjusted_sigma_pix_sq * Eigen::VectorXd::Ones(S.rows());
 		double chi2 = res.dot(S.llt().solve(res));
 
 		double chi2_check;
@@ -1133,13 +1160,15 @@ void updaterSlam::update(std::shared_ptr<state> state_ptr, voxelHashMap &voxel_m
 		double chi2_multipler = options_slam.chi2_multipler;
 		
 		if (chi2 > chi2_multipler * chi2_check)
-		{
-			map_point->update_fail_count++;
+{
+    map_point->update_fail_count++;
 
-			(*it2)->to_delete = true;
-			it2 = feature_vec.erase(it2);
-			continue;
-		}
+    (*it2)->to_delete = true;
+    it2 = feature_vec.erase(it2);
+    continue;
+}
+
+map_point->reprojection_error_sequence.push_back(chi2);
 
 		size_t count_hx = 0;
 		for (const auto &var : Hxf_order)
@@ -1155,7 +1184,7 @@ void updaterSlam::update(std::shared_ptr<state> state_ptr, voxelHashMap &voxel_m
 			count_hx += var->getSize();
 		}
 
-		R_big.block(count_meas, count_meas, res.rows(), res.rows()) *= sigma_pix_sq;
+		R_big.block(count_meas, count_meas, res.rows(), res.rows()) *= adjusted_sigma_pix_sq;
 
 		res_big.block(count_meas, 0, res.rows(), 1) = res;
 		count_meas += res.rows();
@@ -1163,13 +1192,63 @@ void updaterSlam::update(std::shared_ptr<state> state_ptr, voxelHashMap &voxel_m
 	}
 	rT2 = boost::posix_time::microsec_clock::local_time();
 
+	
+	const double tau_d = 0.8; 
+	const double tau_s = 0.2; 
+	const double tau_timeout = 1.0; 
+	const int N_consec = 5; 
+
+	double current_timestamp = 0.0;
+	if (!clone_times.empty())
+	{
+		current_timestamp = clone_times.back();
+	}
+
+	for (auto &voxel_entry : voxel_map)
+	{
+		const voxel &vox = voxel_entry.first;
+		voxelBlock &block = const_cast<voxelBlock&>(voxel_entry.second);
+
+		if (block.dynamic_probability > tau_d && block.n_obs > N_consec)
+		{
+			if (current_timestamp - block.last_visit_time < tau_timeout)
+			{
+				for (size_t feature_id : block.feature_ids)
+				{
+					for (auto &feature : feature_vec)
+					{
+						if (feature->feature_id == feature_id)
+						{
+							feature->to_delete = true;
+							break;
+						}
+					}
+					if (state_ptr->map_points.find(feature_id) != state_ptr->map_points.end())
+					{
+						state_ptr->map_points.erase(feature_id);
+					}
+				}
+			}
+		}
+		else if (block.dynamic_probability < tau_s && block.n_obs > N_consec)
+		{
+			
+		}
+		if (current_timestamp - block.last_visit_time > tau_timeout)
+		{
+			block.dynamic_probability = 0.0;
+			block.static_probability = 1.0;
+			block.state = 0;
+		}
+	}
+
 	for (size_t f = 0; f < feature_vec.size(); f++)
 	{
 		if ((feature_vec[f]->timestamps.find(0) != feature_vec[f]->timestamps.end() && !feature_vec[f]->timestamps.at(0).empty() && feature_vec[f]->timestamps.at(0).back() > clone_times.at(clone_times.size() - 1) + 1e-5) || 
 			(feature_vec[f]->timestamps.find(1) != feature_vec[f]->timestamps.end() && !feature_vec[f]->timestamps.at(1).empty() && feature_vec[f]->timestamps.at(1).back() > clone_times.at(clone_times.size() - 1) + 1e-5))
 		{
 			if ((feature_vec[f]->timestamps.find(0) != feature_vec[f]->timestamps.end() && !feature_vec[f]->timestamps.at(0).empty() && feature_vec[f]->timestamps.at(0).front() < clone_times.at(clone_times.size() - 3) - 1e-5) || 
-			(feature_vec[f]->timestamps.find(1) != feature_vec[f]->timestamps.end() && !feature_vec[f]->timestamps.at(1).empty() && feature_vec[f]->timestamps.at(1).front() < clone_times.at(clone_times.size() - 3) - 1e-5))
+			feature_vec[f]->timestamps.find(1) != feature_vec[f]->timestamps.end() && !feature_vec[f]->timestamps.at(1).empty() && feature_vec[f]->timestamps.at(1).front() < clone_times.at(clone_times.size() - 3) - 1e-5)
 				feature_vec[f]->to_delete = true;
 		}
 		else

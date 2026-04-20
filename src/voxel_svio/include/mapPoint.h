@@ -8,7 +8,6 @@
 #include <Eigen/Core>
 #include <tsl/robin_map.h>
 
-// function include
 #include "utility.h"
 #include "state.h"
 #include "frame.h"
@@ -43,6 +42,10 @@ public:
 
   short voxel_idx[3];
 
+  std::vector<double> reprojection_error_sequence;
+  std::vector<double> observation_timestamps;
+  int observation_frequency = 0;
+
   void update(const Eigen::VectorXd &dx) override;
 
   Eigen::Matrix<double, 3, 1> getPointXYZ(bool get_fej);
@@ -63,9 +66,9 @@ struct voxel {
     }
 
     inline static voxel coordinates(const Eigen::Vector3d &point, double voxel_size) {
-        return {short(point.x() / voxel_size),
-                short(point.y() / voxel_size),
-                short(point.z() / voxel_size)};
+        return {short(floor(point.x() / voxel_size)),
+                short(floor(point.y() / voxel_size)),
+                short(floor(point.z() / voxel_size))};
     }
 
     short x;
@@ -84,6 +87,8 @@ struct voxelBlock {
     void AddPoint(std::shared_ptr<mapPoint> map_point_ptr)
     {
         points.push_back(map_point_ptr);
+        feature_ids.push_back(map_point_ptr->feature_id);
+        n_obs++;
     }
 
     inline int NumPoints() const { return points.size(); }
@@ -98,6 +103,9 @@ struct voxelBlock {
     
     double transition_prob[2][2] = {{0.95, 0.05}, {0.1, 0.9}}; 
     double emission_prob[2][2] = {{0.9, 0.1}, {0.2, 0.8}};     
+    Eigen::Vector2d motion_vector = Eigen::Vector2d::Zero(); 
+    int n_obs = 0; 
+    std::vector<size_t> feature_ids; 
 
 private:
     int num_points;
@@ -110,10 +118,11 @@ namespace std {
     template<> struct hash<voxel> {
         std::size_t operator()(const voxel &vox) const
         {
-            const size_t kP1 = 73856093;
-            const size_t kP2 = 19349669;
-            const size_t kP3 = 83492791;
-            return vox.x * kP1 + vox.y * kP2 + vox.z * kP3;
+            const size_t q1 = 73856093;
+            const size_t q2 = 19349669;
+            const size_t q3 = 83492791;
+            const size_t n = 1000003;
+            return ((vox.x * q1) ^ (vox.y * q2) ^ (vox.z * q3)) % n;
         }
     };
 }

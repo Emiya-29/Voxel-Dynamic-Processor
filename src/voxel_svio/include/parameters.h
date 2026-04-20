@@ -7,7 +7,6 @@
 // lib include
 #include <boost/filesystem.hpp>
 
-// function include
 #include "utility.h"
 #include "camera.h"
 
@@ -37,7 +36,8 @@ public:
 
     int max_msckf_in_update = 1000;
 
-    double voxel_size = 0.5;
+    std::string scene_type = "indoor"; 
+    double voxel_size = 0.3; 
 
     int max_num_points_in_voxel = 10;
 
@@ -232,7 +232,8 @@ public:
 
     featureInitializerOptions featinit_options;
 
-    double voxel_size = 0.5;
+    std::string scene_type = "indoor"; 
+    double voxel_size = 0.3; 
 
     int max_num_points_in_voxel = 10;
 

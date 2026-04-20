@@ -19,7 +19,6 @@ voxelStereoVio::voxelStereoVio() : it(nh)
     sync_subs_cam.push_back(sub_img_left);
     sync_subs_cam.push_back(sub_img_right);
 
-    // display
     pub_feat_image = it.advertise("camera/stereo_feat_image", 5);
     pub_odom = nh.advertise<nav_msgs::Odometry>("vio/odom", 5);
     pub_path = nh.advertise<nav_msgs::Path>("vio/path", 5);
@@ -32,9 +31,7 @@ voxelStereoVio::voxelStereoVio() : it(nh)
     points_window.reset(new pcl::PointCloud<pcl::PointXYZRGB>());
     voxels_history.reset(new pcl::PointCloud<pcl::PointXYZI>());
     voxels_visit.reset(new pcl::PointCloud<pcl::PointXYZI>());
-    // display
 
-    // odometry_options.recordParameters();
 }
 
 void voxelStereoVio::readParameters()
@@ -353,7 +350,16 @@ void voxelStereoVio::readParameters()
     nh.param<int>("feature_parameter/keyframe_parallax", para_int, 10); setting_min_parallax = para_int;
     setting_min_parallax = setting_min_parallax / cam_calib_1_left.at(0);
 
-    nh.param<double>("voxel_parameter/voxel_size", para_double, 0.1); odometry_options.voxel_size = odometry_options.state_options.voxel_size = para_double;
+    nh.param<std::string>("voxel_parameter/scene_type", str_temp, "indoor"); odometry_options.scene_type = odometry_options.state_options.scene_type = str_temp;
+    if (odometry_options.scene_type == "indoor") {
+        odometry_options.voxel_size = odometry_options.state_options.voxel_size = 0.3;
+    } else if (odometry_options.scene_type == "outdoor") {
+        odometry_options.voxel_size = odometry_options.state_options.voxel_size = 1.0;
+    } else {
+        std::cout << "Invalid scene type: " << str_temp << std::endl;
+        std::cout << "Please select a valid scene type: indoor, outdoor." << std::endl;
+        std::exit(EXIT_FAILURE);
+    }
     nh.param<int>("voxel_parameter/max_num_points_in_voxel", para_int, 5); odometry_options.max_num_points_in_voxel = odometry_options.state_options.max_num_points_in_voxel = para_int;
     nh.param<double>("voxel_parameter/min_distance_points", para_double, 0.03); odometry_options.min_distance_points = odometry_options.state_options.min_distance_points = para_double;
     nh.param<int>("voxel_parameter/nb_voxels_visited", para_int, 1); odometry_options.nb_voxels_visited = para_int;
@@ -406,7 +412,6 @@ void voxelStereoVio::allocateMemory()
 
     gammaPixel_ptr = std::make_shared<gammaPixel>();
 
-    // Ã¥Ë†ÂÃ¥Â§â€¹Ã¥Å’â€“Ã¥Å Â¨Ã¦â‚¬ÂÃ¤Â½â€œÃ§Â´Â Ã¥Â¤â€žÃ§Ââ€ Ã¥â„¢Â¨
     dynamic_processor = std::make_shared<voxelDynamicProcessor>();
 
     int wlvl = wG[0], hlvl = hG[0];
@@ -635,7 +640,6 @@ void voxelStereoVio::triangulateActiveTracks(cameraData &image_measurements)
     assert(state_ptr->clones_imu.find(image_measurements.timestamp) != state_ptr->clones_imu.end());
     active_tracks_time = image_measurements.timestamp;
 
-    // draw
     /*
     active_image = cv::Mat();
     featureTracker->displayActive(active_image, 255, 255, 255, 255, 255, 255, " ");
@@ -644,7 +648,6 @@ void voxelStereoVio::triangulateActiveTracks(cameraData &image_measurements)
         active_image = active_image(cv::Rect(0, 0, image_measurements.images.at(0).cols, image_measurements.images.at(0).rows));
     }
     */
-    // draw
 
     active_tracks_pos_world.clear();
     active_tracks_pos_world_new.clear();
@@ -659,7 +662,6 @@ void voxelStereoVio::triangulateActiveTracks(cameraData &image_measurements)
 
     std::map<size_t, cv::Point2f> feat_uvs_in_cam_0;
 
-    // display
     assert(state_ptr->clones_frame.find(active_tracks_time) != state_ptr->clones_frame.end());
 
     cv::Mat img_left = image_measurements.images.at(0);
@@ -669,7 +671,6 @@ void voxelStereoVio::triangulateActiveTracks(cameraData &image_measurements)
     cv::Mat color_right = convertCvImage(img_right);
 
     cv::Vec3b color_feat = cv::Vec3b(0, 255, 0);
-    // display
 
     for (auto const &cam_id : image_measurements.camera_ids)
     {
@@ -690,7 +691,6 @@ void voxelStereoVio::triangulateActiveTracks(cameraData &image_measurements)
             size_t feature_id = last_ids.at(cam_id).at(i);
             cv::Point2f pt_d = last_obs.at(cam_id).at(i).pt;
 
-            // display
             if (pt_d.x > 5 && pt_d.x < wG[0] - 5 && pt_d.y > 5 && pt_d.y < hG[0] - 5)
             {   
                 if (cam_id == 0)
@@ -698,7 +698,6 @@ void voxelStereoVio::triangulateActiveTracks(cameraData &image_measurements)
                 else
                     drawPointL(color_right, pt_d.x, pt_d.y, color_feat);
             }
-            // display
 
             if (cam_id == 0) feat_uvs_in_cam_0[feature_id] = pt_d;
 
@@ -831,15 +830,13 @@ void voxelStereoVio::getRecentVoxel(double timestamp, pcl::PointCloud<pcl::Point
 {
     std::vector<Eigen::Matrix<short, 3, 1>>().swap(recent_voxels);
 
-    // display
     voxels_visit->clear();
-    // display
 
     for (const auto &point : active_tracks_pos_world_new)
     {
-        short kx = static_cast<short>(point.second[0] / odometry_options.voxel_size);
-        short ky = static_cast<short>(point.second[1] / odometry_options.voxel_size);
-        short kz = static_cast<short>(point.second[2] / odometry_options.voxel_size);
+        short kx = static_cast<short>(floor(point.second[0] / odometry_options.voxel_size));
+        short ky = static_cast<short>(floor(point.second[1] / odometry_options.voxel_size));
+        short kz = static_cast<short>(floor(point.second[2] / odometry_options.voxel_size));
 
         for (short kxx = kx - odometry_options.nb_voxels_visited; kxx < kx + odometry_options.nb_voxels_visited + 1; kxx++)
         {
@@ -863,8 +860,6 @@ void voxelStereoVio::getRecentVoxel(double timestamp, pcl::PointCloud<pcl::Point
 
                             recent_voxels.push_back(voxel_temp);
                             voxel_block.last_visit_time = timestamp;
-
-                            // display
                             pcl::PointXYZI point_temp;
     
                             point_temp.x = kxx >= 0 ? (kxx + 0.5) * odometry_options.voxel_size : (kxx - 0.5) * odometry_options.voxel_size;
@@ -873,7 +868,6 @@ void voxelStereoVio::getRecentVoxel(double timestamp, pcl::PointCloud<pcl::Point
                             point_temp.intensity = 1;
 
                             voxels_visit->points.push_back(point_temp);
-                            // display
                         }
                     }
                 }
@@ -1149,11 +1143,13 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
         std::map<voxel, std::vector<voxel>> neighborhood_graph;
         dynamic_processor->build6NeighborhoodGraph(observed_voxels, neighborhood_graph);
         
-        dynamic_processor->detectDynamicVoxelsGLRT(voxel_map, state_ptr, observed_voxels);
+        dynamic_processor->detectDynamicVoxelsTRT(voxel_map, state_ptr, observed_voxels);
         
-        dynamic_processor->spatialSmoothingBMRF(voxel_map, neighborhood_graph);
+        dynamic_processor->spatialProbabilisticRegularization(voxel_map, neighborhood_graph);
         
-        dynamic_processor->temporalFilteringHMM(voxel_map, image_measurements.timestamp);
+        dynamic_processor->bayesianTemporalSmoother(voxel_map, image_measurements.timestamp);
+        
+        dynamic_processor->graphCutOptimization(voxel_map, neighborhood_graph);
         
         std::vector<std::shared_ptr<mapPoint>> map_points;
         for (const auto &entry : state_ptr->map_points)
@@ -1284,14 +1280,12 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
     }
     timelastupdate = image_measurements.timestamp;
 
-    // display
     pubOdometry(state_ptr, timelastupdate);
     pubPath(state_ptr, timelastupdate);
     pubHistoryPoints(points_history, timelastupdate);
     pubWindowPoints(state_ptr, timelastupdate);
     pubHistoryVoxels(voxels_history, timelastupdate);
     pubVisitVoxels(voxels_visit, timelastupdate);
-    // display
 
     std::cout << std::fixed << std::setprecision(3) << "q_GtoI = " << state_ptr->imu_ptr->getQuat()(0) << " " << state_ptr->imu_ptr->getQuat()(1) << " "
         << state_ptr->imu_ptr->getQuat()(2) << " " << state_ptr->imu_ptr->getQuat()(3) << std::endl;
@@ -1387,7 +1381,6 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
     std::cout << std::endl;
 }
 
-// display
 void voxelStereoVio::pubFeatImage(cv::Mat &stereo_image, double &timestamp)
 {
     if (!stereo_image.empty() && pub_feat_image.getNumSubscribers() > 0)
@@ -1520,7 +1513,6 @@ void voxelStereoVio::pubVisitVoxels(pcl::PointCloud<pcl::PointXYZI>::Ptr voxels_
         pub_voxels_visit.publish(point_cloud_msg);
     }
 }
-// display
 
 void voxelStereoVio::processImage(cameraData &image_measurements_const)
 {
