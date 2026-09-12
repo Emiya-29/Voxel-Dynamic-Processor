@@ -17,6 +17,7 @@ find_package(catkin REQUIRED COMPONENTS
   std_msgs
   tf
   cv_bridge
+  voxel_dynamic_processor
 )
 
 include(FetchContent)
@@ -53,7 +54,7 @@ find_package(OpenCV REQUIRED)
 find_package(PCL REQUIRED)
 
 catkin_package(
-  CATKIN_DEPENDS geometry_msgs nav_msgs roscpp rospy std_msgs
+  CATKIN_DEPENDS geometry_msgs nav_msgs roscpp rospy std_msgs voxel_dynamic_processor
   DEPENDS EIGEN3 PCL
   INCLUDE_DIRS
 )
@@ -64,32 +65,36 @@ include_directories(
   ${CERES_INCLUDE_DIRS}
   ${OpenCV_INCLUDE_DIRS}
   ${PCL_INCLUDE_DIRS}
-  robin_map
-  include
+  src
+  src/backend
+  src/common
+  src/frontend
+  src/initialization
+  src/mapping
 )
 
 add_executable(
   vio_node
-  src/camera.cpp
-  src/frame.cpp
-  src/pixelSelector.cpp
-  src/feature.cpp
-  src/featureHelper.cpp
-  src/featureTracker.cpp
-  src/initializer.cpp
-  src/initializerHelper.cpp
-  src/mapPoint.cpp
-  src/mapManagement.cpp
-  src/msckf.cpp
-  src/parameters.cpp
-  src/preIntegration.cpp
-  src/quatOps.cpp
-  src/sensorData.cpp
-  src/state.cpp
-  src/stateHelper.cpp
   src/stereoVio.cpp
-  src/updaterHelper.cpp
-  src/utility.cpp
-  src/voxelDynamicProcessor.cpp
+  src/voxel_aux_state_updater.cpp
+  src/backend/msckf.cpp
+  src/backend/preIntegration.cpp
+  src/backend/state.cpp
+  src/backend/stateHelper.cpp
+  src/backend/updaterHelper.cpp
+  src/common/camera.cpp
+  src/common/parameters.cpp
+  src/common/quatOps.cpp
+  src/common/sensorData.cpp
+  src/common/utility.cpp
+  src/frontend/feature.cpp
+  src/frontend/featureHelper.cpp
+  src/frontend/featureTracker.cpp
+  src/frontend/frame.cpp
+  src/frontend/pixelSelector.cpp
+  src/initialization/initializer.cpp
+  src/initialization/initializerHelper.cpp
+  src/mapping/mapManagement.cpp
+  src/mapping/mapPoint.cpp
 )
-target_link_libraries(vio_node ${catkin_LIBRARIES} ${CERES_LIBRARIES} ${OpenCV_LIBRARIES} ${PCL_LIBRARIES} robin_map)
+target_link_libraries(vio_node ${catkin_LIBRARIES} ${CERES_LIBRARIES} ${OpenCV_LIBRARIES} ${PCL_LIBRARIES} robin_map ${voxel_dynamic_processor_LIBRARIES})

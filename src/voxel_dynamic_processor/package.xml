@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>voxel_dynamic_processor</name>
+  <version>0.0.0</version>
+  <description>
+    Temporal Residual Test (TRT) dynamic-feature detection core.
+    A ROS-independent C++/Eigen library that rejects dynamic / outlier image
+    features right before they are consumed by an MSCKF-style sliding-window
+    VIO (feature update or SLAM delayed initialisation), using a time-window
+    reprojection-residual Wald test with autocorrelation-aware effective sample
+    size, and a forgetting-factor recursive scene dynamic prior.
+  </description>
+
+  <maintainer email="wqj@todo.todo">wqj</maintainer>
+
+  <license>TODO</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <export>
+  </export>
+</package>

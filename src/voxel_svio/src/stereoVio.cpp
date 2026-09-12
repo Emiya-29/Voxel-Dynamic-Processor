@@ -1,5 +1,7 @@
 #include "stereoVio.h"
 
+#include <unordered_set>
+
 voxelStereoVio::voxelStereoVio() : it(nh)
 {
     readParameters();
@@ -35,7 +37,7 @@ voxelStereoVio::voxelStereoVio() : it(nh)
 }
 
 void voxelStereoVio::readParameters()
-{	
+{
     int para_int;
     double para_double;
     bool para_bool;
@@ -97,7 +99,7 @@ void voxelStereoVio::readParameters()
 
     nh.param<double>("initializer_parameter/gravity_mag", para_double, 9.81); odometry_options.init_options.gravity_mag = para_double;
     nh.param<bool>("initializer_parameter/downsample_cameras", para_bool, false); odometry_options.init_options.downsample_cameras = para_bool;
- 
+
     double calib_camimu_dt_left, calib_camimu_dt_right;
     nh.param<double>("camera_parameter/timeshift_cam_imu_left", calib_camimu_dt_left, 0.0);
     nh.param<double>("camera_parameter/timeshift_cam_imu_right", calib_camimu_dt_right, 0.0);
@@ -117,9 +119,9 @@ void voxelStereoVio::readParameters()
     nh.param<std::vector<double>>("camera_parameter/distortion_coeffs_right", cam_calib_2_right, std::vector<double>());
     Eigen::VectorXd cam_calib_left = Eigen::VectorXd::Zero(8);
     Eigen::VectorXd cam_calib_right = Eigen::VectorXd::Zero(8);
-    cam_calib_left << cam_calib_1_left.at(0), cam_calib_1_left.at(1), cam_calib_1_left.at(2), cam_calib_1_left.at(3), 
+    cam_calib_left << cam_calib_1_left.at(0), cam_calib_1_left.at(1), cam_calib_1_left.at(2), cam_calib_1_left.at(3),
                       cam_calib_2_left.at(0), cam_calib_2_left.at(1), cam_calib_2_left.at(2), cam_calib_2_left.at(3);
-    cam_calib_right << cam_calib_1_right.at(0), cam_calib_1_right.at(1), cam_calib_1_right.at(2), cam_calib_1_right.at(3), 
+    cam_calib_right << cam_calib_1_right.at(0), cam_calib_1_right.at(1), cam_calib_1_right.at(2), cam_calib_1_right.at(3),
                        cam_calib_2_right.at(0), cam_calib_2_right.at(1), cam_calib_2_right.at(2), cam_calib_2_right.at(3);
 
     cam_calib_left(0) /= (odometry_options.init_options.downsample_cameras) ? 2.0 : 1.0;
@@ -350,20 +352,47 @@ void voxelStereoVio::readParameters()
     nh.param<int>("feature_parameter/keyframe_parallax", para_int, 10); setting_min_parallax = para_int;
     setting_min_parallax = setting_min_parallax / cam_calib_1_left.at(0);
 
-    nh.param<std::string>("voxel_parameter/scene_type", str_temp, "indoor"); odometry_options.scene_type = odometry_options.state_options.scene_type = str_temp;
-    if (odometry_options.scene_type == "indoor") {
-        odometry_options.voxel_size = odometry_options.state_options.voxel_size = 0.3;
-    } else if (odometry_options.scene_type == "outdoor") {
-        odometry_options.voxel_size = odometry_options.state_options.voxel_size = 1.0;
-    } else {
-        std::cout << "Invalid scene type: " << str_temp << std::endl;
-        std::cout << "Please select a valid scene type: indoor, outdoor." << std::endl;
-        std::exit(EXIT_FAILURE);
-    }
+    nh.param<double>("voxel_parameter/voxel_size", para_double, 0.1); odometry_options.voxel_size = odometry_options.state_options.voxel_size = para_double;
     nh.param<int>("voxel_parameter/max_num_points_in_voxel", para_int, 5); odometry_options.max_num_points_in_voxel = odometry_options.state_options.max_num_points_in_voxel = para_int;
     nh.param<double>("voxel_parameter/min_distance_points", para_double, 0.03); odometry_options.min_distance_points = odometry_options.state_options.min_distance_points = para_double;
     nh.param<int>("voxel_parameter/nb_voxels_visited", para_int, 1); odometry_options.nb_voxels_visited = para_int;
     nh.param<bool>("voxel_parameter/use_all_points", para_bool, false); odometry_options.use_all_points = para_bool;
+
+    nh.param<bool>("trt_parameter/enable", trt_enable, true);
+    nh.param<int>("trt_parameter/k", para_int, 5); trt_params.k = para_int;
+    nh.param<double>("trt_parameter/alpha", para_double, 0.05); trt_params.alpha = para_double;
+    nh.param<double>("trt_parameter/tau", para_double, 0.0); trt_params.tau = para_double;
+    nh.param<double>("trt_parameter/sigma2", para_double, 1.0); trt_params.sigma2 = para_double;
+    nh.param<double>("trt_parameter/eta", para_double, 0.7); trt_params.eta = para_double;
+    nh.param<double>("trt_parameter/pi0", para_double, 0.05); trt_params.pi0 = para_double;
+    nh.param<int>("trt_parameter/cam_id", para_int, 0); trt_params.cam_id = (size_t)para_int;
+
+    nh.param<bool>("sprm_parameter/enable", sprm_enable, true);
+    nh.param<double>("sprm_parameter/voxel_size", para_double, 0.5); sprm_params.voxel_size = para_double;
+    nh.param<double>("sprm_parameter/w_cur", para_double, 0.5); sprm_params.w_cur = para_double;
+    nh.param<double>("sprm_parameter/w_spa", para_double, 0.25); sprm_params.w_spa = para_double;
+    nh.param<double>("sprm_parameter/w_tmp", para_double, 0.25); sprm_params.w_tmp = para_double;
+    nh.param<double>("sprm_parameter/tau_low", para_double, 0.2); sprm_params.tau_low = para_double;
+    nh.param<double>("sprm_parameter/lambda", para_double, 1.0); sprm_params.lambda = para_double;
+    nh.param<double>("sprm_parameter/sigma_s2", para_double, 0.01); sprm_params.sigma_s2 = para_double;
+    nh.param<int>("sprm_parameter/cam_id", para_int, 0); sprm_params.cam_id = (size_t)para_int;
+
+    nh.param<bool>("bts_parameter/enable", bts_enable, true);
+    nh.param<double>("bts_parameter/alpha_window", para_double, 10.0); bts_params.alpha_window = para_double;
+    nh.param<double>("bts_parameter/alpha_min", para_double, 0.5); bts_params.alpha_min = para_double;
+    nh.param<double>("bts_parameter/tau_norm", para_double, 10.0); bts_params.tau_norm = para_double;
+    nh.param<double>("bts_parameter/beta_max", para_double, 0.25); bts_params.beta_max = para_double;
+    nh.param<double>("bts_parameter/beta_fallback", para_double, 0.05); bts_params.beta_fallback = para_double;
+    nh.param<double>("bts_parameter/label_threshold", para_double, 0.5); bts_params.label_threshold = para_double;
+    nh.param<int>("bts_parameter/max_voxels", para_int, 200000); bts_params.max_voxels = (size_t)para_int;
+    nh.param<int>("bts_parameter/max_features_per_voxel", para_int, 1024); bts_params.max_features_per_voxel = (size_t)para_int;
+
+    nh.param<bool>("aux_parameter/enable", aux_enable, true);
+    nh.param<double>("aux_parameter/tau_d", para_double, 0.5); aux_params.tau_d = para_double;
+    nh.param<double>("aux_parameter/tau_s", para_double, 0.2); aux_params.tau_s = para_double;
+    nh.param<int>("aux_parameter/n_consec", para_int, 5); aux_params.n_consec = (size_t)para_int;
+    nh.param<double>("aux_parameter/tau_timeout", para_double, 2.0); aux_params.tau_timeout = para_double;
+    nh.param<double>("aux_parameter/eps", para_double, 1e-3); aux_params.eps = para_double;
 }
 
 void voxelStereoVio::allocateMemory()
@@ -399,7 +428,7 @@ void voxelStereoVio::allocateMemory()
 
     int init_max_features = std::floor((double)odometry_options.init_options.init_max_features / (double)2.0);
 
-    featureTracker = std::shared_ptr<trackKLT>(new trackKLT(state_ptr->cam_intrinsics_cameras, init_max_features, odometry_options.histogram_method, 
+    featureTracker = std::shared_ptr<trackKLT>(new trackKLT(state_ptr->cam_intrinsics_cameras, init_max_features, odometry_options.histogram_method,
         odometry_options.fast_threshold, odometry_options.patch_size_x, odometry_options.patch_size_y, odometry_options.min_px_dist));
 
     propagator_ptr = std::make_shared<propagator>(odometry_options.imu_noises, odometry_options.gravity_mag);
@@ -410,9 +439,28 @@ void voxelStereoVio::allocateMemory()
 
     updaterSlam_ptr = std::make_shared<updaterSlam>(odometry_options.slam_options, odometry_options.featinit_options, featureTracker->getFeatureDatabase());
 
-    gammaPixel_ptr = std::make_shared<gammaPixel>();
+    if (trt_enable)
+    {
+        trt_test_ptr = std::make_shared<vdp::TemporalResidualTest>(trt_params);
+        updaterMsckf_ptr->setTemporalResidualTest(trt_test_ptr);
+        updaterSlam_ptr->setTemporalResidualTest(trt_test_ptr);
+    }
 
-    dynamic_processor = std::make_shared<voxelDynamicProcessor>();
+    if (sprm_enable)
+        sprm_ptr = std::make_shared<vdp::SpatialProbabilityRegularization>(sprm_params);
+
+    if (bts_enable)
+        bts_ptr = std::make_shared<vdp::BayesTemporalSmoother>(bts_params);
+
+    if (aux_enable)
+    {
+        aux_ptr = std::make_shared<VoxelAuxStateUpdater>(aux_params, sprm_params.voxel_size);
+        aux_ptr->setBts(bts_ptr.get());
+        updaterMsckf_ptr->setVoxelAuxStateUpdater(aux_ptr);
+        updaterSlam_ptr->setVoxelAuxStateUpdater(aux_ptr);
+    }
+
+    gammaPixel_ptr = std::make_shared<gammaPixel>();
 
     int wlvl = wG[0], hlvl = hG[0];
 
@@ -554,13 +602,13 @@ bool voxelStereoVio::tryToInitialize(cameraData &image_measurements)
         std::cout << std::fixed << "[initialize]: Successful initialization in " << (init_rT2 - init_rT1).total_microseconds() * 1e-6 << " seconds" << std::endl;
         std::cout << std::fixed << "[initialize]: position = " << state_ptr->imu_ptr->getPos()(0) << ", " << state_ptr->imu_ptr->getPos()(1) << ", "
             << state_ptr->imu_ptr->getPos()(2) << std::endl;
-        std::cout << std::fixed << "[initialize]: orientation = " << state_ptr->imu_ptr->getQuat()(0) << ", " << state_ptr->imu_ptr->getQuat()(1) << ", " << state_ptr->imu_ptr->getQuat()(2) 
+        std::cout << std::fixed << "[initialize]: orientation = " << state_ptr->imu_ptr->getQuat()(0) << ", " << state_ptr->imu_ptr->getQuat()(1) << ", " << state_ptr->imu_ptr->getQuat()(2)
             << ", " << state_ptr->imu_ptr->getQuat()(3) << std::endl;
         std::cout << std::fixed << "[initialize]: velocity = " << state_ptr->imu_ptr->getVel()(0) << ", " << state_ptr->imu_ptr->getVel()(1) << ", "
             << state_ptr->imu_ptr->getVel()(2) << std::endl;
         std::cout << std::fixed << "[initialize]: bias accel = " << state_ptr->imu_ptr->getBa()(0) << ", " << state_ptr->imu_ptr->getBa()(1) << ", "
             << state_ptr->imu_ptr->getBa()(2) << std::endl;
-        std::cout << std::fixed << "[initialize]: bias gyro = " << state_ptr->imu_ptr->getBg()(0) << ", " << state_ptr->imu_ptr->getBg()(1) << ", " 
+        std::cout << std::fixed << "[initialize]: bias gyro = " << state_ptr->imu_ptr->getBg()(0) << ", " << state_ptr->imu_ptr->getBg()(1) << ", "
             << state_ptr->imu_ptr->getBg()(2) << std::endl;
 
         std::vector<double> camera_timestamps_to_init;
@@ -578,7 +626,7 @@ bool voxelStereoVio::tryToInitialize(cameraData &image_measurements)
         }
 
         size_t clone_rate = (size_t)((double)camera_timestamps_to_init.size() / (double)odometry_options.state_options.max_clone_size) + 1;
-      
+
         for (size_t i = 0; i < camera_timestamps_to_init.size(); i += clone_rate)
         {
             propagator_ptr->propagateAndClone(state_ptr, camera_timestamps_to_init.at(i));
@@ -604,7 +652,7 @@ bool voxelStereoVio::tryToInitialize(cameraData &image_measurements)
         double oldest_time = image_measurements.timestamp - odometry_options.init_options.init_window_time - 0.10;
 
         auto it0 = camera_queue_init.begin();
-    
+
         while (it0 != camera_queue_init.end())
         {
             if (*it0 < oldest_time)
@@ -614,7 +662,7 @@ bool voxelStereoVio::tryToInitialize(cameraData &image_measurements)
         }
 
         auto it1 = frame_queue_init.begin();
-    
+
         while (it1 != frame_queue_init.end())
         {
             if ((*it1)->timestamp < oldest_time)
@@ -639,15 +687,6 @@ void voxelStereoVio::triangulateActiveTracks(cameraData &image_measurements)
 
     assert(state_ptr->clones_imu.find(image_measurements.timestamp) != state_ptr->clones_imu.end());
     active_tracks_time = image_measurements.timestamp;
-
-    /*
-    active_image = cv::Mat();
-    featureTracker->displayActive(active_image, 255, 255, 255, 255, 255, 255, " ");
-    if (!active_image.empty())
-    {
-        active_image = active_image(cv::Rect(0, 0, image_measurements.images.at(0).cols, image_measurements.images.at(0).rows));
-    }
-    */
 
     active_tracks_pos_world.clear();
     active_tracks_pos_world_new.clear();
@@ -692,7 +731,7 @@ void voxelStereoVio::triangulateActiveTracks(cameraData &image_measurements)
             cv::Point2f pt_d = last_obs.at(cam_id).at(i).pt;
 
             if (pt_d.x > 5 && pt_d.x < wG[0] - 5 && pt_d.y > 5 && pt_d.y < hG[0] - 5)
-            {   
+            {
                 if (cam_id == 0)
                     drawPointL(color_left, pt_d.x, pt_d.y, color_feat);
                 else
@@ -751,7 +790,6 @@ void voxelStereoVio::triangulateActiveTracks(cameraData &image_measurements)
     cv::Mat stereo_image;
     cv::vconcat(color_left, color_right, stereo_image);
 
-
     pubFeatImage(stereo_image, active_tracks_time);
 
     img_left.release();
@@ -761,7 +799,6 @@ void voxelStereoVio::triangulateActiveTracks(cameraData &image_measurements)
     color_right.release();
 
     stereo_image.release();
-    
 
     size_t total_triangulated = active_tracks_pos_world.size();
 
@@ -797,7 +834,7 @@ void voxelStereoVio::triangulateActiveTracks(cameraData &image_measurements)
 
         double depth = p_FinCi(2);
         Eigen::Vector2d uv_dist;
-    
+
         if (feat_uvs_in_cam_0.find(feat.first) != feat_uvs_in_cam_0.end())
         {
             uv_dist << (double)feat_uvs_in_cam_0.at(feat.first).x, (double)feat_uvs_in_cam_0.at(feat.first).y;
@@ -824,6 +861,7 @@ void voxelStereoVio::triangulateActiveTracks(cameraData &image_measurements)
         active_tracks_uvd.insert({feat.first, uvd});
     }
     retri_rT3 = boost::posix_time::microsec_clock::local_time();
+
 }
 
 void voxelStereoVio::getRecentVoxel(double timestamp, pcl::PointCloud<pcl::PointXYZI>::Ptr voxels_visit)
@@ -834,9 +872,9 @@ void voxelStereoVio::getRecentVoxel(double timestamp, pcl::PointCloud<pcl::Point
 
     for (const auto &point : active_tracks_pos_world_new)
     {
-        short kx = static_cast<short>(floor(point.second[0] / odometry_options.voxel_size));
-        short ky = static_cast<short>(floor(point.second[1] / odometry_options.voxel_size));
-        short kz = static_cast<short>(floor(point.second[2] / odometry_options.voxel_size));
+        short kx = static_cast<short>(point.second[0] / odometry_options.voxel_size);
+        short ky = static_cast<short>(point.second[1] / odometry_options.voxel_size);
+        short kz = static_cast<short>(point.second[2] / odometry_options.voxel_size);
 
         for (short kxx = kx - odometry_options.nb_voxels_visited; kxx < kx + odometry_options.nb_voxels_visited + 1; kxx++)
         {
@@ -860,14 +898,16 @@ void voxelStereoVio::getRecentVoxel(double timestamp, pcl::PointCloud<pcl::Point
 
                             recent_voxels.push_back(voxel_temp);
                             voxel_block.last_visit_time = timestamp;
+
                             pcl::PointXYZI point_temp;
-    
+
                             point_temp.x = kxx >= 0 ? (kxx + 0.5) * odometry_options.voxel_size : (kxx - 0.5) * odometry_options.voxel_size;
                             point_temp.y = kyy >= 0 ? (kyy + 0.5) * odometry_options.voxel_size : (kyy - 0.5) * odometry_options.voxel_size;
                             point_temp.z = kzz >= 0 ? (kzz + 0.5) * odometry_options.voxel_size : (kzz - 0.5) * odometry_options.voxel_size;
                             point_temp.intensity = 1;
 
                             voxels_visit->points.push_back(point_temp);
+
                         }
                     }
                 }
@@ -898,7 +938,7 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
 
     if ((int)state_ptr->clones_imu.size() < std::min(state_ptr->options.max_clone_size, 5))
     {
-        std::cout << "Waiting for enough clone states (" << (int)state_ptr->clones_imu.size() << " of " 
+        std::cout << "Waiting for enough clone states (" << (int)state_ptr->clones_imu.size() << " of "
             << std::min(state_ptr->options.max_clone_size, 5) << ")" << std::endl;
         return;
     }
@@ -924,7 +964,7 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
         bool found_current_cam_id = false;
         for (const auto &cam_uv_pair : (*it_1)->uvs)
         {
-            if (std::find(image_measurements.camera_ids.begin(), image_measurements.camera_ids.end(), cam_uv_pair.first) 
+            if (std::find(image_measurements.camera_ids.begin(), image_measurements.camera_ids.end(), cam_uv_pair.first)
                 != image_measurements.camera_ids.end())
             {
                 found_current_cam_id = true;
@@ -936,7 +976,7 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
         {
             it_1++;
         }
-        else 
+        else
         {
             it_1 = features_lost.erase(it_1);
         }
@@ -957,7 +997,7 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
     while (it_2 != features_marg.end())
     {
         bool reached_max = false;
-    
+
         for (const auto &cams : (*it_2)->timestamps)
         {
             if ((int)cams.second.size() > state_ptr->options.max_clone_size)
@@ -966,7 +1006,7 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
                 break;
             }
         }
-    
+
         if (reached_max)
         {
             features_maxtracks.push_back(*it_2);
@@ -1041,20 +1081,16 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
         }
     }
 
-    
     boost::posix_time::ptime rT_begin6 = boost::posix_time::microsec_clock::local_time();
-    
 
     stateHelper::marginalizeSlam(state_ptr, voxel_map, points_history);
 
-    
     boost::posix_time::ptime rT_end6 = boost::posix_time::microsec_clock::local_time();
     double time_cost = (rT_end6 - rT_begin6).total_microseconds() * 1e-6;
     sum_time_6 = sum_time_6 * n_time_6 + time_cost;
     n_time_6++;
     sum_time_6 = sum_time_6 / n_time_6;
     std::cout << std::fixed << std::setprecision(6) << "[marginalizeSlam] time cost = " << sum_time_6 << std::endl;
-    
 
     std::vector<std::shared_ptr<feature>> features_slam_delayed, features_slam_update;
 
@@ -1074,13 +1110,15 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
     features_up_msckf.insert(features_up_msckf.end(), features_marg.begin(), features_marg.end());
     features_up_msckf.insert(features_up_msckf.end(), features_maxtracks.begin(), features_maxtracks.end());
 
+    std::vector<std::shared_ptr<feature>> sprm_map_features = features_slam_update;
+
     auto compare_feature = [](const std::shared_ptr<feature> &a, const std::shared_ptr<feature> &b) -> bool {
         size_t size_a = 0;
         size_t size_b = 0;
-    
+
         for (const auto &pair : a->timestamps)
             size_a += pair.second.size();
-        
+
         for (const auto &pair : b->timestamps)
             size_b += pair.second.size();
 
@@ -1091,100 +1129,43 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
     if ((int)features_up_msckf.size() > state_ptr->options.max_msckf_in_update)
         features_up_msckf.erase(features_up_msckf.begin(), features_up_msckf.end() - state_ptr->options.max_msckf_in_update);
 
-    
     boost::posix_time::ptime rT_begin2 = boost::posix_time::microsec_clock::local_time();
-    
-  
+
     updaterMsckf_ptr->update(state_ptr, features_up_msckf);
 
-    
     boost::posix_time::ptime rT_end2 = boost::posix_time::microsec_clock::local_time();
     time_cost = (rT_end2 - rT_begin2).total_microseconds() * 1e-6;
     sum_time_2 = sum_time_2 * n_time_2 + time_cost;
     n_time_2++;
     sum_time_2 = sum_time_2 / n_time_2;
     std::cout << std::fixed << std::setprecision(6) << "[state update without map points] time cost = " << sum_time_2 << std::endl;
-    
 
     propagator_ptr->invalidateCache();
 
     rT4 = boost::posix_time::microsec_clock::local_time();
-
-    
-    if (!voxel_map.empty())
-    {
-        Eigen::Matrix3d R_GtoI = state_ptr->imu_ptr->getRot();
-        Eigen::Vector3d p_IinG = state_ptr->imu_ptr->getPos();
-        Eigen::Matrix4d T_ItoG;
-        T_ItoG.setIdentity();
-        T_ItoG.block<3, 3>(0, 0) = R_GtoI;
-        T_ItoG.block<3, 1>(0, 3) = p_IinG;
-        
-        Eigen::Matrix3d R_ItoC = state_ptr->calib_cam_imu.at(0)->getRot();
-        Eigen::Vector3d t_ItoC = state_ptr->calib_cam_imu.at(0)->getPos();
-        Eigen::Matrix4d T_CtoI;
-        T_CtoI.setIdentity();
-        T_CtoI.block<3, 3>(0, 0) = R_ItoC.transpose();
-        T_CtoI.block<3, 1>(0, 3) = -R_ItoC.transpose() * t_ItoC;
-        
-        Eigen::Matrix4d T_CtoG = T_ItoG * T_CtoI;
-    
-        cv::Matx33d K_cv = state_ptr->cam_intrinsics_cameras.at(0)->getK();
-        Eigen::Matrix3d K;
-        K << K_cv(0,0), K_cv(0,1), K_cv(0,2),
-             K_cv(1,0), K_cv(1,1), K_cv(1,2),
-             K_cv(2,0), K_cv(2,1), K_cv(2,2);
-        int width = state_ptr->cam_intrinsics_cameras.at(0)->w();
-        int height = state_ptr->cam_intrinsics_cameras.at(0)->h();
-        
-        std::unordered_map<voxel, bool> observed_voxels;
-        dynamic_processor->rayCastVoxels(T_CtoG, K, width, height, odometry_options.voxel_size, voxel_map, observed_voxels);
-        
-        std::map<voxel, std::vector<voxel>> neighborhood_graph;
-        dynamic_processor->build6NeighborhoodGraph(observed_voxels, neighborhood_graph);
-        
-        dynamic_processor->detectDynamicVoxelsTRT(voxel_map, state_ptr, observed_voxels);
-        
-        dynamic_processor->spatialProbabilisticRegularization(voxel_map, neighborhood_graph);
-        
-        dynamic_processor->bayesianTemporalSmoother(voxel_map, image_measurements.timestamp);
-        
-        dynamic_processor->graphCutOptimization(voxel_map, neighborhood_graph);
-        
-        std::vector<std::shared_ptr<mapPoint>> map_points;
-        for (const auto &entry : state_ptr->map_points)
-        {
-            map_points.push_back(entry.second);
-        }
-        dynamic_processor->assignAdaptiveCovariance(voxel_map, map_points);
-    }
 
     std::vector<std::shared_ptr<feature>> features_slam_update_temp;
 
     while (!features_slam_update.empty())
     {
         std::vector<std::shared_ptr<feature>> features_up_temp;
-        
-        features_up_temp.insert(features_up_temp.begin(), features_slam_update.begin(), 
-            features_slam_update.begin() + std::min(state_ptr->options.max_slam_in_update, (int)features_slam_update.size()));
-        
-        features_slam_update.erase(features_slam_update.begin(), 
+
+        features_up_temp.insert(features_up_temp.begin(), features_slam_update.begin(),
             features_slam_update.begin() + std::min(state_ptr->options.max_slam_in_update, (int)features_slam_update.size()));
 
-        
+        features_slam_update.erase(features_slam_update.begin(),
+            features_slam_update.begin() + std::min(state_ptr->options.max_slam_in_update, (int)features_slam_update.size()));
+
         boost::posix_time::ptime rT_begin3 = boost::posix_time::microsec_clock::local_time();
-        
 
         updaterSlam_ptr->update(state_ptr, voxel_map, features_up_temp);
 
-        
         boost::posix_time::ptime rT_end3 = boost::posix_time::microsec_clock::local_time();
         time_cost = (rT_end3 - rT_begin3).total_microseconds() * 1e-6;
         sum_time_3 = sum_time_3 * n_time_3 + time_cost;
         n_time_3++;
         sum_time_3 = sum_time_3 / n_time_3;
         std::cout << std::fixed << std::setprecision(6) << "[state update without map points] time cost = " << sum_time_3 << std::endl;
-    
 
         auto it = state_ptr->map_points.begin();
 
@@ -1201,41 +1182,167 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
     features_slam_update = features_slam_update_temp;
     rT5 = boost::posix_time::microsec_clock::local_time();
 
-    
     boost::posix_time::ptime rT_begin4 = boost::posix_time::microsec_clock::local_time();
-    
 
     updaterSlam_ptr->delayedInit(state_ptr, voxel_map, features_slam_delayed, voxels_history);
 
-    
     boost::posix_time::ptime rT_end4 = boost::posix_time::microsec_clock::local_time();
     time_cost = (rT_end4 - rT_begin4).total_microseconds() * 1e-6;
     sum_time_4 = sum_time_4 * n_time_4 + time_cost;
     n_time_4++;
     sum_time_4 = sum_time_4 / n_time_4;
     std::cout << std::fixed << std::setprecision(6) << "[map point registration] time cost = " << sum_time_4 << std::endl;
-    
 
     rT6 = boost::posix_time::microsec_clock::local_time();
 
+    if (trt_test_ptr)
+        trt_test_ptr->endFrame(image_measurements.timestamp);
+
+    if (trt_test_ptr && sprm_ptr)
+    {
+        const std::vector<vdp::TrtFrameEvent> events = trt_test_ptr->takeFrameEvents();
+
+        auto featureFlow = [](const std::shared_ptr<feature> &feat, size_t cam_id) -> Eigen::Vector2d {
+            Eigen::Vector2d flow = Eigen::Vector2d::Zero();
+            const auto it_uvs = feat->uvs.find(cam_id);
+            if (it_uvs != feat->uvs.end() && it_uvs->second.size() >= 2)
+            {
+                const std::vector<Eigen::VectorXf> &uvs = it_uvs->second;
+                const Eigen::VectorXf &last = uvs.back();
+                const Eigen::VectorXf &prev = uvs[uvs.size() - 2];
+                if (last.size() >= 2 && prev.size() >= 2)
+                    flow << (double)(last(0) - prev(0)), (double)(last(1) - prev(1));
+            }
+            return flow;
+        };
+
+        std::vector<vdp::SprmObservation> sprm_obs;
+        sprm_obs.reserve(events.size() + sprm_map_features.size());
+        std::unordered_set<size_t> covered;
+
+        for (const vdp::TrtFrameEvent &event : events)
+        {
+            vdp::SprmObservation obs;
+            obs.feature_id = event.feature_id;
+            obs.position = event.position;
+            obs.flow = event.flow;
+            obs.p_dynamic = event.posterior;
+            sprm_obs.push_back(obs);
+            covered.insert(event.feature_id);
+        }
+
+        for (const auto &feat : sprm_map_features)
+        {
+            if (!feat || covered.count(feat->feature_id))
+                continue;
+            covered.insert(feat->feature_id);
+            vdp::SprmObservation obs;
+            obs.feature_id = feat->feature_id;
+            const auto it_mp = state_ptr->map_points.find(feat->feature_id);
+            if (it_mp != state_ptr->map_points.end())
+                obs.position = it_mp->second->getPointXYZ(false);
+            else
+                obs.position = feat->position_global;
+            obs.flow = featureFlow(feat, sprm_params.cam_id);
+            const vdp::TemporalResidualTest::FeatureRecord *rec = trt_test_ptr->getRecord(feat->feature_id);
+            obs.p_dynamic = rec ? rec->last_posterior : 0.0;
+            sprm_obs.push_back(obs);
+        }
+
+        if (!sprm_obs.empty())
+        {
+            sprm_ptr->processFrame(image_measurements.timestamp, sprm_obs);
+            std::cout << std::fixed << std::setprecision(3)
+                      << "[SPRM] voxels=" << sprm_ptr->voxels().size()
+                      << " candidates=" << sprm_ptr->nCandidates()
+                      << " dynamic_voxels=" << sprm_ptr->nDynamicVoxels()
+                      << " ts=" << image_measurements.timestamp << std::endl;
+
+            if (bts_ptr)
+            {
+                double ssum = 0.0;
+                size_t cnt = 0;
+                for (const vdp::SprmVoxelResult &vx : sprm_ptr->voxels())
+                {
+                    if (!vx.in_graph || vx.label != 0)
+                        continue;
+                    for (const size_t fid : vx.feature_ids)
+                    {
+                        const vdp::TemporalResidualTest::FeatureRecord *rec = trt_test_ptr->getRecord(fid);
+                        if (rec)
+                        {
+                            ssum += rec->last_residual_var;
+                            cnt++;
+                        }
+                    }
+                }
+                const double sigma2 = (cnt > 0) ? ssum / static_cast<double>(cnt) : -1.0;
+
+                std::vector<vdp::BtsObservation> bts_obs;
+                bts_obs.reserve(sprm_ptr->voxels().size());
+                for (const vdp::SprmVoxelResult &vx : sprm_ptr->voxels())
+                {
+                    if (!vx.in_graph)
+                        continue;
+                    vdp::BtsObservation b;
+                    b.key = vx.key;
+                    b.centroid = vx.centroid;
+                    b.p_obs = vx.p_mrf;
+                    b.feature_ids = vx.feature_ids;
+                    bts_obs.push_back(b);
+                }
+
+                bts_ptr->processFrame(image_measurements.timestamp, sigma2, bts_obs);
+                std::cout << std::fixed << std::setprecision(3)
+                          << "[BTS] updated=" << bts_ptr->updatedVoxels().size()
+                          << " dynamic=" << bts_ptr->nDynamicUpdated()
+                          << " stored=" << bts_ptr->nStoredVoxels()
+                          << " beta=" << bts_ptr->beta()
+                          << " ts=" << image_measurements.timestamp << std::endl;
+
+                if (aux_ptr)
+                {
+                    std::vector<size_t> fids_to_delete;
+                    aux_ptr->processFrame(image_measurements.timestamp,
+                                          bts_ptr->updatedVoxels(),
+                                          fids_to_delete);
+                    size_t removed = 0;
+                    for (const size_t fid : fids_to_delete)
+                    {
+                        std::shared_ptr<feature> feat_rm =
+                            featureTracker->getFeatureDatabase()->getFeature(fid);
+                        if (feat_rm && !feat_rm->to_delete)
+                        {
+                            feat_rm->to_delete = true;
+                            removed++;
+                        }
+                    }
+                    std::cout << std::fixed << std::setprecision(3)
+                          << "[VAS] gate_active=" << aux_ptr->nGateActive()
+                          << " meas_drop=" << aux_ptr->drainDropCounters()
+                          << " meas_scaled=" << aux_ptr->drainScaleCounters()
+                          << " removed=" << removed
+                          << " ts=" << image_measurements.timestamp << std::endl;
+                }
+            }
+        }
+    }
+
     if (image_measurements.camera_ids.at(0) == 0)
     {
-        
+
         boost::posix_time::ptime rT_begin5 = boost::posix_time::microsec_clock::local_time();
-        
 
         triangulateActiveTracks(image_measurements);
 
         getRecentVoxel(image_measurements.timestamp, voxels_visit);
 
-        
         boost::posix_time::ptime rT_end5 = boost::posix_time::microsec_clock::local_time();
         time_cost = (rT_end5 - rT_begin5).total_microseconds() * 1e-6;
         sum_time_5 = sum_time_5 * n_time_5 + time_cost;
         n_time_5++;
         sum_time_5 = sum_time_5 / n_time_5;
         std::cout << std::fixed << std::setprecision(6) << "[suitable map point selection] time cost = " << sum_time_5 << std::endl;
-        
 
         good_features_msckf.clear();
     }
@@ -1272,7 +1379,6 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
     double time_marg = (rT7 - rT6).total_microseconds() * 1e-6;
     double time_total = (rT7 - rT1).total_microseconds() * 1e-6;
 
-    
     if (timelastupdate != -1 && state_ptr->clones_imu.find(timelastupdate) != state_ptr->clones_imu.end())
     {
         Eigen::Matrix<double, 3, 1> dx = state_ptr->imu_ptr->getPos() - state_ptr->clones_imu.at(timelastupdate)->getPos();
@@ -1304,7 +1410,7 @@ void voxelStereoVio::featureUpdate(cameraData &image_measurements)
     std::ofstream foutC(std::string(output_path + "/pose.txt"), std::ios::app);
     foutC.setf(std::ios::scientific, std::ios::floatfield);
     foutC.precision(6);
-    foutC << std::fixed << image_measurements.timestamp + state_ptr->calib_dt_imu_cam->value()(0) << " " << state_ptr->imu_ptr->getPos()(0) << " " << state_ptr->imu_ptr->getPos()(1) << " " << state_ptr->imu_ptr->getPos()(2) << " " 
+    foutC << std::fixed << image_measurements.timestamp + state_ptr->calib_dt_imu_cam->value()(0) << " " << state_ptr->imu_ptr->getPos()(0) << " " << state_ptr->imu_ptr->getPos()(1) << " " << state_ptr->imu_ptr->getPos()(2) << " "
         << state_ptr->imu_ptr->getQuat()(0) << " " << state_ptr->imu_ptr->getQuat()(1) << " " << state_ptr->imu_ptr->getQuat()(2) << " " << state_ptr->imu_ptr->getQuat()(3) << std::endl;
     foutC.close();
 
@@ -1420,7 +1526,7 @@ void voxelStereoVio::setPoseStamp(geometry_msgs::PoseStamped &body_pose_out, std
     body_pose_out.pose.position.x = state_ptr->imu_ptr->getPos()(0);
     body_pose_out.pose.position.y = state_ptr->imu_ptr->getPos()(1);
     body_pose_out.pose.position.z = state_ptr->imu_ptr->getPos()(2);
-    
+
     body_pose_out.pose.orientation.x = state_ptr->imu_ptr->getQuat()(0);
     body_pose_out.pose.orientation.y = state_ptr->imu_ptr->getQuat()(1);
     body_pose_out.pose.orientation.z = state_ptr->imu_ptr->getQuat()(2);
@@ -1437,7 +1543,7 @@ void voxelStereoVio::pubPath(std::shared_ptr<state> state_ptr, double &timestamp
 
         static int i = 0;
         i++;
-        if (i % 10 == 0) 
+        if (i % 10 == 0)
         {
             path.poses.push_back(msg_body_pose);
             path.header.stamp = ros::Time().fromSec(timestamp);
@@ -1520,13 +1626,11 @@ void voxelStereoVio::processImage(cameraData &image_measurements_const)
 
     assert(!image_measurements_const.camera_ids.empty());
     assert(image_measurements_const.camera_ids.size() == image_measurements_const.images.size());
-  
+
     for (size_t i = 0; i < image_measurements_const.camera_ids.size() - 1; i++)
         assert(image_measurements_const.camera_ids.at(i) != image_measurements_const.camera_ids.at(i + 1));
 
-    
     boost::posix_time::ptime rT_begin7 = boost::posix_time::microsec_clock::local_time();
-    
 
     cameraData image_measurements = image_measurements_const;
 
@@ -1546,31 +1650,25 @@ void voxelStereoVio::processImage(cameraData &image_measurements_const)
     fh->makeImageRight(image_measurements.images.at(1).data, image_measurements.masks.at(1).data, gammaPixel_ptr, image_measurements.timestamp);
     fh->frame_id = frame_count;
 
-    
     boost::posix_time::ptime rT_end7 = boost::posix_time::microsec_clock::local_time();
     double time_cost = (rT_end7 - rT_begin7).total_microseconds() * 1e-6;
     sum_time_7 = sum_time_7 * n_time_7 + time_cost;
     n_time_7++;
     sum_time_7 = sum_time_7 / n_time_7;
     std::cout << std::fixed << std::setprecision(6) << "[image processing] time cost = " << sum_time_7 << std::endl;
-    
 
     newest_fh = fh;
 
-    
     boost::posix_time::ptime rT_begin1 = boost::posix_time::microsec_clock::local_time();
-    
 
     featureTracker->feedNewImage(image_measurements, fh);
 
-    
     boost::posix_time::ptime rT_end1 = boost::posix_time::microsec_clock::local_time();
     time_cost = (rT_end1 - rT_begin1).total_microseconds() * 1e-6;
     sum_time_1 = sum_time_1 * n_time_1 + time_cost;
     n_time_1++;
     sum_time_1 = sum_time_1 / n_time_1;
     std::cout << std::fixed << std::setprecision(6) << "[feature extraction and matching] time cost = " << sum_time_1 << std::endl;
-    
 
     rT2 = boost::posix_time::microsec_clock::local_time();
 
@@ -1609,20 +1707,17 @@ void voxelStereoVio::run()
 
     while (!camera_buffer.empty() && camera_buffer.front().timestamp < timestamp_imu_in_camera)
     {
-        
+
         boost::posix_time::ptime rT_begin_sum = boost::posix_time::microsec_clock::local_time();
-        
 
         processImage(camera_buffer.front());
 
-        
         boost::posix_time::ptime rT_end_sum = boost::posix_time::microsec_clock::local_time();
         double time_cost = (rT_end_sum - rT_begin_sum).total_microseconds() * 1e-6;
         sum_time_sum = sum_time_sum * n_time_sum + time_cost;
         n_time_sum++;
         sum_time_sum = sum_time_sum / n_time_sum;
         std::cout << std::fixed << std::setprecision(6) << "[total] time cost = " << sum_time_sum << std::endl;
-    
 
         camera_buffer.pop();
     }
@@ -1632,7 +1727,7 @@ int main(int argc, char** argv)
 {
     ros::init(argc, argv, "vio_node");
     ros::Time::init();
-    
+
     voxelStereoVio VIO;
 
     ros::Rate rate(200);

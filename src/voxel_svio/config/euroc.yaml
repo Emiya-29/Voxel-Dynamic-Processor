@@ -118,3 +118,56 @@ voxel_parameter:
     max_num_points_in_voxel: 5
     min_distance_points: 0.0
     nb_voxels_visited: 2
+
+# Temporal Residual Test (module 1 of voxel_dynamic_processor)
+# Dynamic feature rejection at consumption time (MSCKF update / SLAM delayed init).
+# tau = 0 means "derive from alpha" as chi-square_{1, 1-alpha}.
+trt_parameter:
+    enable: true
+    k: 5
+    alpha: 0.05
+    tau: 0.0
+    sigma2: 1.0
+    eta: 0.7
+    pi0: 0.05
+    cam_id: 0
+
+# Spatial Probability Regularisation (module 2 of voxel_dynamic_processor)
+# Voxel-level spatial regularisation of the module-1 posterior p_i.
+# One file per module; independent 0.5 m grid, 6-connected neighbourhood.
+sprm_parameter:
+    enable: true
+    voxel_size: 0.5
+    w_cur: 0.5
+    w_spa: 0.25
+    w_tmp: 0.25
+    tau_low: 0.2
+    lambda: 1.0
+    sigma_s2: 0.01
+    cam_id: 0
+
+# Bayesian Temporal Smoother (module 3 of voxel_dynamic_processor)
+# Temporal (Eq.21-27) smoothing of the module-2 per-voxel probabilities.
+# One file per module; persistent per-voxel store keyed by the module-2 grid.
+bts_parameter:
+    enable: true
+    alpha_window: 10.0
+    alpha_min: 0.5
+    tau_norm: 10.0
+    beta_max: 0.25
+    beta_fallback: 0.05
+    label_threshold: 0.5
+    max_voxels: 200000
+    max_features_per_voxel: 1024
+
+# Voxel-assisted state update (module 4 of voxel_dynamic_processor; decision
+# layer inside voxel_svio): measurement gating + Eq.30 covariance inflation at
+# the MSCKF / SLAM consumption points and persistent-voxel trajectory
+# management. voxel_size is shared with sprm_parameter/voxel_size.
+aux_parameter:
+    enable: true
+    tau_d: 0.5
+    tau_s: 0.2
+    n_consec: 5
+    tau_timeout: 2.0
+    eps: 0.001
